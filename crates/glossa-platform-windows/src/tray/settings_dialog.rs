@@ -515,15 +515,15 @@ mod ui {
         y += 26;
         create_label(hwnd, margin, y + 4, label_w, 20, "Icon", 2012, font);
         let icon = create_combo(hwnd, field_x, y, field_w, 220, ID_ICON, font);
-        for label in ["dark", "light"] {
+        for label in ["light", "dark"] {
             send_combo_string(icon, label);
         }
         SendMessageW(
             icon,
             CB_SETCURSEL,
             match initial.icon {
-                IconStyle::Dark => 0,
-                IconStyle::Light => 1,
+                IconStyle::Light => 0,
+                IconStyle::Dark => 1,
             },
             0,
         );
@@ -688,8 +688,8 @@ mod ui {
                     },
                     append_space: is_checked(state.append_space),
                     icon: match SendMessageW(state.icon, CB_GETCURSEL, 0, 0) {
-                        1 => IconStyle::Light,
-                        _ => IconStyle::Dark,
+                        1 => IconStyle::Dark,
+                        _ => IconStyle::Light,
                     },
                 })
             }
