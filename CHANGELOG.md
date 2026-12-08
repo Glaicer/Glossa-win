@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-08
+
 ### Added
 
 - `auto` tray icon option (now the default): picks the light or dark icon set to contrast with the current Windows theme.
@@ -103,6 +105,7 @@ First release of Glossa for Windows — a headless speech-to-text daemon for Win
 - GitHub-release self-updater (`glossa update` and tray **Update…**).
 - Shared core: CPAL capture, silence trim, WAV pipeline, pure state machine (`AppActor`).
 
+[1.4.0]: https://github.com/Glaicer/Glossa-win/releases/tag/v1.4.0
 [1.3.1]: https://github.com/Glaicer/Glossa-win/releases/tag/v1.3.1
 [1.3.0]: https://github.com/Glaicer/Glossa-win/releases/tag/v1.3.0
 [1.2.1]: https://github.com/Glaicer/Glossa-win/releases/tag/v1.2.1
