@@ -11,6 +11,15 @@
 
 $ErrorActionPreference = "Stop"
 
+# why: launched from PowerShell 7, PSModulePath lists pwsh's module directories
+# first, and Windows PowerShell then resolves Microsoft.PowerShell.Utility to the
+# 7.x manifest, losing cmdlets such as Get-FileHash and Expand-Archive.
+if ($PSVersionTable.PSEdition -eq "Desktop") {
+    $env:PSModulePath = (@($env:PSModulePath -split ";" | Where-Object {
+        $_ -and $_ -notmatch "\\PowerShell\\Modules$" -and $_ -notmatch "\\microsoft\.powershell_\d"
+    }) -join ";")
+}
+
 $GLOSSA_REPO = if ($env:GLOSSA_REPO) { $env:GLOSSA_REPO } else { "Glaicer/Glossa-win" }
 $GLOSSA_VERSION = if ($env:GLOSSA_VERSION) { $env:GLOSSA_VERSION } else { "latest" }
 $UPDATER_ASSET_NAME = if ($env:UPDATER_ASSET_NAME) { $env:UPDATER_ASSET_NAME } else { "glossa-update.ps1" }
@@ -63,9 +72,23 @@ function Download-Asset {
     }
 }
 
+# why: Get-FileHash lives in Microsoft.PowerShell.Utility and silently goes
+# missing on Windows PowerShell when PSModulePath puts a PowerShell 7 module
+# directory first, so hash via .NET instead.
 function Get-FileSha256Hex {
     param([string]$Path)
-    return (Get-FileHash -Path $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+    $stream = [System.IO.File]::OpenRead($Path)
+    try {
+        $sha256 = [System.Security.Cryptography.SHA256]::Create()
+        try {
+            $hash = $sha256.ComputeHash($stream)
+        } finally {
+            $sha256.Dispose()
+        }
+    } finally {
+        $stream.Dispose()
+    }
+    return [System.BitConverter]::ToString($hash).Replace("-", "").ToLowerInvariant()
 }
 
 function Test-UpdaterChecksum {
