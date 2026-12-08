@@ -83,7 +83,7 @@ Cross-compiling from Linux requires a Windows target and linker (`x86_64-pc-wind
 
 ## Updating the locally installed binary
 
-When a task is finished and before pushing, build and refresh the installed binary so the user can test it on their machine first. The user's copy lives at `%LOCALAPPDATA%\glossa\glossa.exe` (launched by the Startup-folder shortcut `Glossa.lnk` with `--config %APPDATA%\glossa\config.toml daemon`); do not touch the assets and config next to it.
+When a task is finished and before pushing, build and refresh the installed binary so the user can test it on their machine first. The user's copy lives at `%LOCALAPPDATA%\glossa\glossa.exe` (launched by the Startup-folder shortcut `Glossa.lnk` with `--config %APPDATA%\glossa\config.toml daemon`); do not touch the config. Leave `%LOCALAPPDATA%\glossa\assets` alone unless the change touched `contrib/assets` — then copy the changed files there too, or the new binary runs with stale icons/sounds.
 
 1. `cargo build --release`
 2. `.\target\release\glossa.exe ctl shutdown` (a running exe cannot be overwritten)
