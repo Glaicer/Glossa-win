@@ -385,6 +385,7 @@ pub(super) fn paste_mode_id(value: PasteMode) -> &'static str {
 
 pub(super) fn icon_style_id(value: IconStyle) -> &'static str {
     match value {
+        IconStyle::Auto => "auto",
         IconStyle::Dark => "dark",
         IconStyle::Light => "light",
     }

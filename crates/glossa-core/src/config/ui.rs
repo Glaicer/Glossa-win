@@ -7,9 +7,24 @@ use crate::CoreError;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum IconStyle {
+    /// Picks the variant that contrasts with the current system theme.
     #[default]
+    Auto,
     Light,
     Dark,
+}
+
+impl IconStyle {
+    /// Resolves [`IconStyle::Auto`] against the system theme: a dark theme
+    /// needs light icons, a light theme needs dark icons.
+    #[must_use]
+    pub fn resolve(self, system_dark: bool) -> Self {
+        match self {
+            Self::Auto if system_dark => Self::Light,
+            Self::Auto => Self::Dark,
+            style => style,
+        }
+    }
 }
 
 /// Tray icons and cue sounds used by the daemon.
@@ -36,7 +51,7 @@ impl Default for UiConfig {
         Self {
             tray: true,
             overlay: true,
-            icon: IconStyle::Light,
+            icon: IconStyle::Auto,
             idle_icon: "/path/to/idle.png".into(),
             recording_icon: "/path/to/recording.png".into(),
             processing_icon: Some("/path/to/processing.png".into()),
@@ -72,35 +87,40 @@ impl UiConfig {
         Ok(())
     }
 
+    fn uses_dark_icons(&self, system_dark: bool) -> bool {
+        self.icon.resolve(system_dark) == IconStyle::Dark
+    }
+
     #[must_use]
-    pub fn idle_tray_icon(&self) -> &Utf8Path {
-        match self.icon {
-            IconStyle::Light => &self.idle_icon,
-            IconStyle::Dark => self.idle_dark_icon.as_deref().unwrap_or(&self.idle_icon),
+    pub fn idle_tray_icon(&self, system_dark: bool) -> &Utf8Path {
+        if self.uses_dark_icons(system_dark) {
+            self.idle_dark_icon.as_deref().unwrap_or(&self.idle_icon)
+        } else {
+            &self.idle_icon
         }
     }
 
     #[must_use]
-    pub fn recording_tray_icon(&self) -> &Utf8Path {
-        match self.icon {
-            IconStyle::Light => &self.recording_icon,
-            IconStyle::Dark => self
-                .recording_dark_icon
+    pub fn recording_tray_icon(&self, system_dark: bool) -> &Utf8Path {
+        if self.uses_dark_icons(system_dark) {
+            self.recording_dark_icon
                 .as_deref()
-                .unwrap_or(&self.recording_icon),
+                .unwrap_or(&self.recording_icon)
+        } else {
+            &self.recording_icon
         }
     }
 
     #[must_use]
-    pub fn processing_tray_icon(&self) -> &Utf8Path {
-        match self.icon {
-            IconStyle::Light => self.processing_icon.as_deref().unwrap_or(&self.idle_icon),
-            IconStyle::Dark => self
-                .processing_dark_icon
+    pub fn processing_tray_icon(&self, system_dark: bool) -> &Utf8Path {
+        if self.uses_dark_icons(system_dark) {
+            self.processing_dark_icon
                 .as_deref()
                 .or(self.idle_dark_icon.as_deref())
                 .or(self.processing_icon.as_deref())
-                .unwrap_or(&self.idle_icon),
+                .unwrap_or(&self.idle_icon)
+        } else {
+            self.processing_icon.as_deref().unwrap_or(&self.idle_icon)
         }
     }
 }
@@ -129,13 +149,16 @@ mod tests {
             ..UiConfig::default()
         };
 
-        assert_eq!(ui.idle_tray_icon().as_str(), r"C:\glossa\idle_dark.png");
         assert_eq!(
-            ui.recording_tray_icon().as_str(),
+            ui.idle_tray_icon(false).as_str(),
+            r"C:\glossa\idle_dark.png"
+        );
+        assert_eq!(
+            ui.recording_tray_icon(false).as_str(),
             r"C:\glossa\recording_dark.png"
         );
         assert_eq!(
-            ui.processing_tray_icon().as_str(),
+            ui.processing_tray_icon(false).as_str(),
             r"C:\glossa\processing_dark.png"
         );
     }
@@ -150,10 +173,10 @@ mod tests {
             ..UiConfig::default()
         };
 
-        assert_eq!(ui.idle_tray_icon(), ui.idle_icon.as_path());
-        assert_eq!(ui.recording_tray_icon(), ui.recording_icon.as_path());
+        assert_eq!(ui.idle_tray_icon(false), ui.idle_icon.as_path());
+        assert_eq!(ui.recording_tray_icon(false), ui.recording_icon.as_path());
         assert_eq!(
-            ui.processing_tray_icon(),
+            ui.processing_tray_icon(false),
             ui.processing_icon.as_deref().unwrap()
         );
     }
@@ -173,16 +196,41 @@ mod tests {
             ..UiConfig::default()
         };
 
-        assert_eq!(ui.idle_tray_icon().as_str(), r"C:\glossa\idle.png");
+        assert_eq!(ui.idle_tray_icon(false).as_str(), r"C:\glossa\idle.png");
 
         ui.icon = IconStyle::Dark;
-        assert_eq!(ui.idle_tray_icon().as_str(), r"C:\glossa\idle_dark.png");
         assert_eq!(
-            ui.recording_tray_icon().as_str(),
+            ui.idle_tray_icon(false).as_str(),
+            r"C:\glossa\idle_dark.png"
+        );
+        assert_eq!(
+            ui.recording_tray_icon(false).as_str(),
             r"C:\glossa\recording_dark.png"
         );
 
         ui.icon = IconStyle::Light;
-        assert_eq!(ui.idle_tray_icon().as_str(), r"C:\glossa\idle.png");
+        assert_eq!(ui.idle_tray_icon(false).as_str(), r"C:\glossa\idle.png");
+    }
+
+    #[test]
+    fn default_icon_style_should_be_auto() {
+        assert_eq!(UiConfig::default().icon, IconStyle::Auto);
+    }
+
+    #[test]
+    fn auto_icon_style_should_contrast_with_system_theme() {
+        let ui = UiConfig {
+            icon: IconStyle::Auto,
+            idle_icon: r"C:\glossa\idle.png".into(),
+            idle_dark_icon: Some(r"C:\glossa\idle_dark.png".into()),
+            ..UiConfig::default()
+        };
+
+        // Dark theme needs the light icon set and vice versa.
+        assert_eq!(ui.idle_tray_icon(true).as_str(), r"C:\glossa\idle.png");
+        assert_eq!(
+            ui.idle_tray_icon(false).as_str(),
+            r"C:\glossa\idle_dark.png"
+        );
     }
 }

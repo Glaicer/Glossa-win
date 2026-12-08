@@ -151,6 +151,61 @@ pub unsafe fn ensure_common_controls() {
     let _ = InitCommonControlsEx(&icc);
 }
 
+/// Whether Windows currently draws the taskbar and its notification area dark.
+///
+/// Reads the taskbar theme (`SystemUsesLightTheme`) and falls back to the app
+/// theme (`AppsUseLightTheme`); assumes light when neither value is available.
+pub fn system_uses_dark_theme() -> bool {
+    system_theme_is_light().is_some_and(|light| !light)
+}
+
+fn system_theme_is_light() -> Option<bool> {
+    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+    use windows_sys::Win32::System::Registry::{
+        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY_CURRENT_USER, KEY_QUERY_VALUE, REG_DWORD,
+    };
+
+    let sub_key = to_wide(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+
+    // SAFETY: Registry APIs receive valid NUL-terminated wide strings and
+    // buffers sized for a DWORD value.
+    unsafe {
+        let mut key = ptr::null_mut();
+        if RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            sub_key.as_ptr(),
+            0,
+            KEY_QUERY_VALUE,
+            &mut key,
+        ) != ERROR_SUCCESS
+        {
+            return None;
+        }
+
+        let mut result = None;
+        for name in ["SystemUsesLightTheme", "AppsUseLightTheme"] {
+            let name_wide = to_wide(name);
+            let mut value: u32 = 0;
+            let mut value_type = 0u32;
+            let mut byte_len = size_of::<u32>() as u32;
+            let status = RegQueryValueExW(
+                key,
+                name_wide.as_ptr(),
+                ptr::null_mut(),
+                &mut value_type,
+                (&mut value as *mut u32).cast::<u8>(),
+                &mut byte_len,
+            );
+            if status == ERROR_SUCCESS && value_type == REG_DWORD {
+                result = Some(value != 0);
+                break;
+            }
+        }
+        let _ = RegCloseKey(key);
+        result
+    }
+}
+
 pub unsafe fn apply_titlebar_theme(hwnd: HWND, dark: bool) {
     let use_dark: i32 = if dark { 1 } else { 0 };
     let _ = DwmSetWindowAttribute(

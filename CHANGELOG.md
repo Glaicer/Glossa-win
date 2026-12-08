@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `auto` tray icon option (now the default): picks the light or dark icon set to contrast with the current Windows theme.
+
 ### Changed
 
 - Swapped the light and dark tray icon sets: `light` now selects the white icons and `dark` the black ones.

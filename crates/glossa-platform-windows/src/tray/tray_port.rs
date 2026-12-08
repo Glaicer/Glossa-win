@@ -29,6 +29,7 @@ use crate::hotkey::{parse_shortcut, prompt_hotkey_dialog};
 use crate::overlay::UpdateOverlay;
 use crate::service::restart_glossa_service;
 use crate::updater::{check_for_update, install_update_with_progress, UpdaterStatus};
+use crate::win_style::system_uses_dark_theme;
 use crate::winmsg::pump_thread_messages;
 
 use super::file_transcription_dialog::FileTranscriptionUi;
@@ -606,9 +607,10 @@ impl TrayRuntime {
 }
 
 fn load_tray_icons(ui: &UiConfig) -> Result<(Icon, Icon, Icon), AppError> {
-    let idle_icon = load_icon(ui.idle_tray_icon().as_std_path())?;
-    let recording_icon = load_icon(ui.recording_tray_icon().as_std_path())?;
-    let processing_icon = match load_icon(ui.processing_tray_icon().as_std_path()) {
+    let system_dark = system_uses_dark_theme();
+    let idle_icon = load_icon(ui.idle_tray_icon(system_dark).as_std_path())?;
+    let recording_icon = load_icon(ui.recording_tray_icon(system_dark).as_std_path())?;
+    let processing_icon = match load_icon(ui.processing_tray_icon(system_dark).as_std_path()) {
         Ok(icon) => icon,
         Err(error) => {
             warn!(error = %error, "failed to load processing tray icon; falling back to idle");
