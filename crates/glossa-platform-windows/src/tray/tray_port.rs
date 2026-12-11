@@ -6,7 +6,7 @@ use std::{
         mpsc, Mutex,
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use async_trait::async_trait;
@@ -22,7 +22,7 @@ use glossa_app::{
     ports::{TrayPort, TrayState},
     AppError,
 };
-use glossa_core::{AppCommand, AppConfig, CommandOrigin, InputMode, UiConfig};
+use glossa_core::{AppCommand, AppConfig, CommandOrigin, IconStyle, InputMode, UiConfig};
 
 use crate::dialog::{show_confirmation_dialog, show_info_dialog, show_message_dialog};
 use crate::hotkey::{parse_shortcut, prompt_hotkey_dialog};
@@ -38,6 +38,9 @@ use super::settings_dialog::show_settings_dialog;
 
 const TRAY_THREAD_NAME: &str = "glossa-tray";
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+// why: theme detection reads the registry; checking twice a second in the
+// already-polling tray loop picks up a light/dark switch without a restart.
+const THEME_POLL_INTERVAL: Duration = Duration::from_millis(500);
 
 /// Best-effort tray port that runs a native Windows notification-area icon.
 pub struct BestEffortTrayPort {
@@ -203,6 +206,9 @@ enum TrayCommand {
 struct TrayRuntime {
     tray: TrayIcon,
     ui: UiConfig,
+    state: TrayState,
+    last_system_dark: bool,
+    last_theme_check: Instant,
     idle_icon: Icon,
     recording_icon: Icon,
     processing_icon: Icon,
@@ -232,13 +238,15 @@ fn run_tray_thread(
     app_command_tx: std::sync::Arc<Mutex<Option<UnboundedSender<AppCommand>>>>,
     command_rx: mpsc::Receiver<TrayCommand>,
 ) {
-    let (idle_icon, recording_icon, processing_icon) = match load_tray_icons(&ui) {
-        Ok(icons) => icons,
-        Err(error) => {
-            warn!(error = %error, "failed to load tray icons");
-            return;
-        }
-    };
+    let system_dark = system_uses_dark_theme();
+    let (idle_icon, recording_icon, processing_icon) =
+        match load_tray_icons(&ui, system_dark) {
+            Ok(icons) => icons,
+            Err(error) => {
+                warn!(error = %error, "failed to load tray icons");
+                return;
+            }
+        };
 
     let popup_hwnd = match create_popup_owner_window() {
         Ok(hwnd) => hwnd,
@@ -295,6 +303,9 @@ fn run_tray_thread(
     let mut runtime = TrayRuntime {
         tray,
         ui,
+        state: TrayState::Idle,
+        last_system_dark: system_dark,
+        last_theme_check: Instant::now(),
         idle_icon,
         recording_icon,
         processing_icon,
@@ -347,6 +358,8 @@ fn run_tray_thread(
             }
         }
 
+        runtime.poll_system_theme();
+
         thread::sleep(Duration::from_millis(16));
     }
 }
@@ -360,12 +373,8 @@ impl TrayRuntime {
     fn handle_command(&mut self, command: TrayCommand) {
         match command {
             TrayCommand::SetState(state) => {
-                let icon = match state {
-                    TrayState::Idle => &self.idle_icon,
-                    TrayState::Recording => &self.recording_icon,
-                    TrayState::Processing => &self.processing_icon,
-                };
-                if let Err(error) = self.tray.set_icon(Some(icon.clone())) {
+                self.state = state;
+                if let Err(error) = self.tray.set_icon(Some(self.current_icon().clone())) {
                     warn!(error = %error, "failed to update tray icon");
                 }
                 let tooltip = match state {
@@ -389,6 +398,27 @@ impl TrayRuntime {
         }
     }
 
+    fn current_icon(&self) -> &Icon {
+        match self.state {
+            TrayState::Idle => &self.idle_icon,
+            TrayState::Recording => &self.recording_icon,
+            TrayState::Processing => &self.processing_icon,
+        }
+    }
+
+    fn poll_system_theme(&mut self) {
+        if self.ui.icon != IconStyle::Auto
+            || self.last_theme_check.elapsed() < THEME_POLL_INTERVAL
+        {
+            return;
+        }
+        self.last_theme_check = Instant::now();
+        let system_dark = system_uses_dark_theme();
+        if theme_change_requires_reload(self.ui.icon, self.last_system_dark, system_dark) {
+            self.reload_theme_icons_with(system_dark);
+        }
+    }
+
     fn apply_ui(&mut self, ui: UiConfig) {
         self.settings.icon = ui.icon;
         self.ui = ui;
@@ -396,12 +426,18 @@ impl TrayRuntime {
     }
 
     fn reload_theme_icons(&mut self) {
-        match load_tray_icons(&self.ui) {
+        let system_dark = system_uses_dark_theme();
+        self.reload_theme_icons_with(system_dark);
+    }
+
+    fn reload_theme_icons_with(&mut self, system_dark: bool) {
+        self.last_system_dark = system_dark;
+        match load_tray_icons(&self.ui, system_dark) {
             Ok((idle, recording, processing)) => {
                 self.idle_icon = idle;
                 self.recording_icon = recording;
                 self.processing_icon = processing;
-                if let Err(error) = self.tray.set_icon(Some(self.idle_icon.clone())) {
+                if let Err(error) = self.tray.set_icon(Some(self.current_icon().clone())) {
                     warn!(error = %error, "failed to apply reloaded tray icon");
                 }
             }
@@ -606,8 +642,15 @@ impl TrayRuntime {
     }
 }
 
-fn load_tray_icons(ui: &UiConfig) -> Result<(Icon, Icon, Icon), AppError> {
-    let system_dark = system_uses_dark_theme();
+fn theme_change_requires_reload(
+    icon: IconStyle,
+    last_system_dark: bool,
+    system_dark: bool,
+) -> bool {
+    icon == IconStyle::Auto && last_system_dark != system_dark
+}
+
+fn load_tray_icons(ui: &UiConfig, system_dark: bool) -> Result<(Icon, Icon, Icon), AppError> {
     let idle_icon = load_icon(ui.idle_tray_icon(system_dark).as_std_path())?;
     let recording_icon = load_icon(ui.recording_tray_icon(system_dark).as_std_path())?;
     let processing_icon = match load_icon(ui.processing_tray_icon(system_dark).as_std_path()) {
@@ -778,3 +821,18 @@ fn destroy_popup_owner_window(hwnd: isize) {
 
 #[cfg(not(windows))]
 fn destroy_popup_owner_window(_hwnd: isize) {}
+
+#[cfg(test)]
+mod tests {
+    use super::theme_change_requires_reload;
+    use glossa_core::IconStyle;
+
+    #[test]
+    fn theme_poll_should_reload_only_when_auto_and_theme_flipped() {
+        assert!(theme_change_requires_reload(IconStyle::Auto, false, true));
+        assert!(theme_change_requires_reload(IconStyle::Auto, true, false));
+        assert!(!theme_change_requires_reload(IconStyle::Auto, true, true));
+        assert!(!theme_change_requires_reload(IconStyle::Light, false, true));
+        assert!(!theme_change_requires_reload(IconStyle::Dark, true, false));
+    }
+}
