@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.3] - 2026-12-15
+
+### Fixed
+
+- Transcriptions are now pasted when a non-Latin keyboard layout (for example, Russian) is active; previously `Ctrl+V` and `Ctrl+Shift+V` paste modes silently did nothing.
+
 ## [1.4.2] - 2026-12-11
 
 ### Fixed
@@ -117,6 +123,7 @@ First release of Glossa for Windows — a headless speech-to-text daemon for Win
 - GitHub-release self-updater (`glossa update` and tray **Update…**).
 - Shared core: CPAL capture, silence trim, WAV pipeline, pure state machine (`AppActor`).
 
+[1.4.3]: https://github.com/Glaicer/Glossa-win/releases/tag/v1.4.3
 [1.4.2]: https://github.com/Glaicer/Glossa-win/releases/tag/v1.4.2
 [1.4.1]: https://github.com/Glaicer/Glossa-win/releases/tag/v1.4.1
 [1.4.0]: https://github.com/Glaicer/Glossa-win/releases/tag/v1.4.0
